@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>上传一本书 · 精读书架</title>
+<script src="https://cdn.jsdelivr.net/npm/cos-js-sdk-v5@1.8.7/dist/cos-js-sdk-v5.min.js"></script>
+<style>
+:root{--bg:#edeef3;--surface:#fff;--ink:#1b2130;--soft:#565f78;--line:#dcdfea;
+  --accent:#37477f;--lamp:#a9772a;--ok:#356b52;--serif:"Noto Serif SC",Georgia,serif;
+  --sans:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;}
+@media(prefers-color-scheme:dark){:root{--bg:#111420;--surface:#1a1e2d;--ink:#e9e7dd;--soft:#99a0ba;--line:#2a2f45;--accent:#93a3e6;--lamp:#d8ab54;}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);line-height:1.7}
+.wrap{max-width:520px;margin:0 auto;padding:28px 20px 60px}
+h1{font-family:var(--serif);font-size:24px;margin:8px 0 4px}
+.sub{color:var(--soft);font-size:14px;margin-bottom:22px}
+label{display:block;font-size:14px;margin:16px 0 6px;font-weight:600}
+input[type=text],input[type=file]{width:100%;padding:12px 14px;border:1px solid var(--line);border-radius:12px;
+  background:var(--surface);color:var(--ink);font-size:15px;font-family:var(--sans)}
+input[type=file]{padding:10px}
+button{width:100%;margin-top:22px;background:var(--accent);color:#fff;border:0;border-radius:12px;
+  padding:14px;font-size:16px;cursor:pointer;font-family:var(--sans)}
+button:disabled{opacity:.5;cursor:not-allowed}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:24px;
+  box-shadow:0 8px 24px rgba(20,25,50,.07)}
+.note{font-size:12.5px;color:var(--soft);margin-top:14px}
+#status{margin-top:18px;font-size:14px}
+.bar{height:8px;background:var(--line);border-radius:8px;overflow:hidden;margin-top:8px;display:none}
+.bar>i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--accent),var(--lamp));transition:width .2s}
+#done{display:none;margin-top:18px;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+#done a{color:var(--accent);word-break:break-all}
+.ok{color:var(--ok);font-weight:600}
+.err{color:#b8452f}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>📚 上传一本书，换一份精读书架</h1>
+  <div class="sub">上传一本 PDF，几分钟后你会得到一个专属网页：3 分钟速览 · 逐章精华 · 遗忘曲线复习。</div>
+  <div class="card">
+    <label>你的昵称（会显示在书架标题上）</label>
+    <input type="text" id="nickname" placeholder="如：小明" maxlength="20">
+    <label>联系方式（微信/小红书号，方便找你）</label>
+    <input type="text" id="contact" placeholder="如：xhs:xiaoming" maxlength="60">
+    <label>书名</label>
+    <input type="text" id="booktitle" placeholder="如：认知觉醒" maxlength="60">
+    <label>选择 PDF（≤30MB，仅个人学习用，勿传盗版）</label>
+    <input type="file" id="pdf" accept="application/pdf">
+    <button id="btn">上传</button>
+    <div class="bar" id="bar"><i></i></div>
+    <div id="status"></div>
+    <div id="done">
+      <div class="ok">✅ 上传成功！你的专属书架正在生成（约几分钟）：</div>
+      <div style="margin-top:8px"><a id="shelfurl" href="#" target="_blank"></a></div>
+      <div class="note">收藏这个链接，过几分钟打开就能看到。做好前打开可能还是空白，稍等即可。</div>
+    </div>
+    <div class="note">上传后我们只提炼摘录与要点（不公开全书原文）。你的复习进度存在你自己的浏览器里。</div>
+  </div>
+</div>
+<script>
+// ==== 配置 ====
+var SIGNER_URL = "https://1478854679-53e81q2oy8.ap-shanghai.tencentscf.com";
+var SHELF_BASE = "https://zhengkarena.github.io/book-digest/u/"; // 结果书架地址前缀
+var MAX_MB = 30;
+
+var $ = function(id){return document.getElementById(id);};
+function setStatus(msg, cls){ $("status").innerHTML = '<span class="'+(cls||'')+'">'+msg+'</span>'; }
+
+$("btn").onclick = function(){
+  var file = $("pdf").files[0];
+  var nickname = $("nickname").value.trim();
+  var contact = $("contact").value.trim();
+  var booktitle = $("booktitle").value.trim();
+  if(!nickname||!contact||!booktitle){ setStatus("请把昵称、联系方式、书名都填上", "err"); return; }
+  if(!file){ setStatus("请选择一个 PDF 文件", "err"); return; }
+  if(file.type!=="application/pdf" && !file.name.toLowerCase().endsWith(".pdf")){ setStatus("只支持 PDF 文件", "err"); return; }
+  if(file.size > MAX_MB*1048576){ setStatus("文件超过 "+MAX_MB+"MB，换个小一点的", "err"); return; }
+
+  $("btn").disabled = true;
+  setStatus("正在准备上传通道…");
+
+  fetch(SIGNER_URL, {method:"POST", headers:{"Content-Type":"application/json"}, body:'{"httpMethod":"POST"}'})
+    .then(function(r){ return r.json(); })
+    .then(function(data){
+      var d = (data && data.body) ? JSON.parse(data.body) : data; // 兼容 {statusCode,body} 或直接返回
+      if(!d.tmpSecretId){ throw new Error("签名器返回异常"); }
+      var sid = d.submissionId, prefix = d.keyPrefix, bucket = d.bucket, region = d.region;
+      var cos = new COS({ getAuthorization: function(opt, cb){
+        cb({ TmpSecretId:d.tmpSecretId, TmpSecretKey:d.tmpSecretKey, SecurityToken:d.sessionToken,
+             StartTime: Math.floor(Date.now()/1000), ExpiredTime: d.expiredTime });
+      }});
+      // 先传 meta.json
+      var meta = JSON.stringify({nickname:nickname, contact:contact, book_title:booktitle, token:sid});
+      setStatus("上传中…");
+      $("bar").style.display="block";
+      cos.putObject({Bucket:bucket, Region:region, Key:prefix+"meta.json",
+        Body:new Blob([meta],{type:"application/json"})}, function(e1){
+        if(e1){ setStatus("上传失败(meta): "+(e1.message||e1), "err"); $("btn").disabled=false; return; }
+        // 再传 PDF
+        cos.putObject({Bucket:bucket, Region:region, Key:prefix+"book.pdf", Body:file,
+          onProgress:function(p){ $("bar").firstElementChild.style.width = Math.round(p.percent*100)+"%"; }
+        }, function(e2){
+          if(e2){ setStatus("上传失败(PDF): "+(e2.message||e2), "err"); $("btn").disabled=false; return; }
+          setStatus("");
+          var url = SHELF_BASE + sid + "/";
+          $("shelfurl").href = url; $("shelfurl").textContent = url;
+          $("done").style.display="block";
+        });
+      });
+    })
+    .catch(function(err){ setStatus("出错了："+(err.message||err)+"，稍后再试", "err"); $("btn").disabled=false; });
+};
+</script>
+</body>
+</html>
