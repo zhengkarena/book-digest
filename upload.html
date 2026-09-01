@@ -40,8 +40,6 @@ button:disabled{opacity:.5;cursor:not-allowed}
   <div class="card">
     <label>你的昵称（会显示在书架标题上）</label>
     <input type="text" id="nickname" placeholder="如：小明" maxlength="20">
-    <label>联系方式（微信/小红书号，方便找你）</label>
-    <input type="text" id="contact" placeholder="如：xhs:xiaoming" maxlength="60">
     <label>书名</label>
     <input type="text" id="booktitle" placeholder="如：认知觉醒" maxlength="60">
     <label>选择 PDF（≤30MB，仅个人学习用，勿传盗版）</label>
@@ -69,9 +67,8 @@ function setStatus(msg, cls){ $("status").innerHTML = '<span class="'+(cls||'')+
 $("btn").onclick = function(){
   var file = $("pdf").files[0];
   var nickname = $("nickname").value.trim();
-  var contact = $("contact").value.trim();
   var booktitle = $("booktitle").value.trim();
-  if(!nickname||!contact||!booktitle){ setStatus("请把昵称、联系方式、书名都填上", "err"); return; }
+  if(!nickname||!booktitle){ setStatus("请把昵称和书名填上", "err"); return; }
   if(!file){ setStatus("请选择一个 PDF 文件", "err"); return; }
   if(file.type!=="application/pdf" && !file.name.toLowerCase().endsWith(".pdf")){ setStatus("只支持 PDF 文件", "err"); return; }
   if(file.size > MAX_MB*1048576){ setStatus("文件超过 "+MAX_MB+"MB，换个小一点的", "err"); return; }
@@ -90,7 +87,7 @@ $("btn").onclick = function(){
              StartTime: Math.floor(Date.now()/1000), ExpiredTime: d.expiredTime });
       }});
       // 先传 meta.json
-      var meta = JSON.stringify({nickname:nickname, contact:contact, book_title:booktitle, token:sid});
+      var meta = JSON.stringify({nickname:nickname, book_title:booktitle, token:sid});
       setStatus("上传中…");
       $("bar").style.display="block";
       cos.putObject({Bucket:bucket, Region:region, Key:prefix+"meta.json",
